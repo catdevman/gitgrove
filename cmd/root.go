@@ -25,7 +25,10 @@ var rootCmd = &cobra.Command{
 worktrees from multiple repositories — without duplicating any data.
 
 A grove is a directory you can give an AI coding tool access to, so it can
-see all the repos relevant to a task in one place.`,
+see all the repos relevant to a task in one place.
+
+Commands like create, add, and remove update the config file; run
+'gitgrove sync' to materialize worktrees and directories on disk.`,
 	SilenceUsage: true,
 }
 

@@ -15,7 +15,8 @@ import (
 var addCmd = &cobra.Command{
 	Use:   "add <grove> <source:branch|dir> [...]",
 	Short: "Add one or more repos or plain directories to a grove",
-	Long: `Add repos and plain directories to a grove.
+	Long: `Add repos and plain directories to a grove in the config. Run 'gitgrove sync'
+afterwards to materialize them on disk.
 
 A repo is specified as source:branch, where source is a local path or a remote
 URL and branch is the branch to check out. It is linked in as a git worktree.
@@ -29,6 +30,8 @@ directory instead, so edits land in the source.
 Examples:
   gitgrove add my-feature ~/code/backend:feat/api
   gitgrove add my-feature ~/code/backend:feat/api ~/code/frontend:feat/ui
+  gitgrove add my-feature https://github.com/org/frontend:feat/ui
+  gitgrove add my-feature git@github.com:org/shared.git:main
   gitgrove add my-feature ~/notes/api-docs
   gitgrove add my-feature ~/notes/api-docs --name docs
   gitgrove add my-feature ~/code/some-example --symlink`,

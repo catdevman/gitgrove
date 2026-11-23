@@ -9,9 +9,10 @@ import (
 
 var syncCmd = &cobra.Command{
 	Use:   "sync [grove]",
-	Short: "Create missing worktrees to match the config",
-	Long: `Sync reconciles the filesystem with the config by creating any worktrees
-that are defined in the config but not yet present on disk.
+	Short: "Sync worktrees and plain directories to match the config",
+	Long: `Sync reconciles the filesystem with the config: it clones remote repos on
+first use, creates missing worktrees, fixes branch drift, and creates or
+retargets plain directories.
 
 If a grove name is provided, only that grove is synced. Otherwise all groves
 are synced.`,

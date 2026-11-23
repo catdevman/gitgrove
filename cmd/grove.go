@@ -39,7 +39,7 @@ var createCmd = &cobra.Command{
 
 var deleteCmd = &cobra.Command{
 	Use:   "delete <name>",
-	Short: "Delete a grove (use --prune to also remove worktrees from disk)",
+	Short: "Delete a grove (use --prune to also remove worktrees and directories from disk)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -88,6 +88,6 @@ var listCmd = &cobra.Command{
 
 func init() {
 	createCmd.Flags().String("path", "", "path for the grove directory (default: ~/groves/<name>)")
-	deleteCmd.Flags().Bool("prune", false, "remove worktrees from disk")
+	deleteCmd.Flags().Bool("prune", false, "remove worktrees and plain directories from disk")
 	deleteCmd.Flags().Bool("force", false, "force removal even with uncommitted changes (requires --prune)")
 }
