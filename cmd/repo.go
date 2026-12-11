@@ -256,7 +256,7 @@ var removeCmd = &cobra.Command{
 			} else {
 				singleGrove.Dirs = []config.Dir{g.Dirs[dirIdx]}
 			}
-			if err := grove.Remove(groveName, singleGrove, cacheDir, force); err != nil {
+			if err := grove.Remove(groveName, singleGrove, cacheDir, force, os.Stdout); err != nil {
 				return err
 			}
 		}

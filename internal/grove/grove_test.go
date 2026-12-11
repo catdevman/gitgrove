@@ -1,6 +1,8 @@
 package grove
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,7 +123,7 @@ func TestDoctorDetectsBranchAlreadyCheckedOut(t *testing.T) {
 
 	// Once synced to the grove's own destination, doctor must not flag itself.
 	g.Repos[0].Branch = "feat/ok"
-	if err := Sync("demo", g, tmp); err != nil {
+	if err := Sync("demo", g, tmp, io.Discard); err != nil {
 		t.Fatalf("Sync: %v", err)
 	}
 	issue, ok = findIssue(Doctor("demo", g, tmp), "backend", "branch")
@@ -315,8 +317,12 @@ func TestSyncCreatesWorktreesAndDirectories(t *testing.T) {
 			{Name: "ex", Source: examples, Mode: dirs.ModeSymlink},
 		},
 	}
-	if err := Sync("demo", g, filepath.Join(tmp, "cache")); err != nil {
+	var buf bytes.Buffer
+	if err := Sync("demo", g, filepath.Join(tmp, "cache"), &buf); err != nil {
 		t.Fatalf("Sync: %v", err)
+	}
+	if !strings.Contains(buf.String(), "adding worktree backend") {
+		t.Errorf("Sync did not write progress to io.Writer: %q", buf.String())
 	}
 
 	if got, _ := git.CurrentBranch(filepath.Join(grovePath, "backend")); got != "feat/x" {
@@ -347,7 +353,7 @@ func TestSyncIsIdempotent(t *testing.T) {
 		Dirs:  []config.Dir{{Name: "docs", Source: docs}},
 	}
 	for i := 0; i < 2; i++ {
-		if err := Sync("demo", g, filepath.Join(tmp, "cache")); err != nil {
+		if err := Sync("demo", g, filepath.Join(tmp, "cache"), io.Discard); err != nil {
 			t.Fatalf("Sync %d: %v", i, err)
 		}
 	}
@@ -363,12 +369,12 @@ func TestSyncFixesBranchDrift(t *testing.T) {
 		Path:  grovePath,
 		Repos: []config.Repo{{Name: "backend", Source: repo, Branch: "feat/one"}},
 	}
-	if err := Sync("demo", g, tmp); err != nil {
+	if err := Sync("demo", g, tmp, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 
 	g.Repos[0].Branch = "feat/two"
-	if err := Sync("demo", g, tmp); err != nil {
+	if err := Sync("demo", g, tmp, io.Discard); err != nil {
 		t.Fatalf("Sync after drift: %v", err)
 	}
 	if got, _ := git.CurrentBranch(filepath.Join(grovePath, "backend")); got != "feat/two" {
@@ -387,11 +393,11 @@ func TestSyncRetargetsSymlinkWhenSourceChanges(t *testing.T) {
 		Path: grovePath,
 		Dirs: []config.Dir{{Name: "ref", Source: first, Mode: dirs.ModeSymlink}},
 	}
-	if err := Sync("demo", g, tmp); err != nil {
+	if err := Sync("demo", g, tmp, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	g.Dirs[0].Source = second
-	if err := Sync("demo", g, tmp); err != nil {
+	if err := Sync("demo", g, tmp, io.Discard); err != nil {
 		t.Fatalf("Sync after source change: %v", err)
 	}
 
@@ -411,14 +417,14 @@ func TestSyncDoesNotClobberACopy(t *testing.T) {
 	grovePath := filepath.Join(tmp, "grove")
 
 	g := &config.Grove{Path: grovePath, Dirs: []config.Dir{{Name: "docs", Source: docs}}}
-	if err := Sync("demo", g, tmp); err != nil {
+	if err := Sync("demo", g, tmp, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	edited := filepath.Join(grovePath, "docs", "README.md")
 	if err := os.WriteFile(edited, []byte("work in progress\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Sync("demo", g, tmp); err != nil {
+	if err := Sync("demo", g, tmp, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 
@@ -438,7 +444,7 @@ func TestSyncReportsGroveAndEntryInErrors(t *testing.T) {
 		Path: filepath.Join(tmp, "grove"),
 		Dirs: []config.Dir{{Name: "missing", Source: filepath.Join(tmp, "absent")}},
 	}
-	err := Sync("demo", g, tmp)
+	err := Sync("demo", g, tmp, io.Discard)
 	if err == nil {
 		t.Fatal("Sync succeeded with a missing source")
 	}
@@ -461,7 +467,7 @@ func TestSyncFailsLoudlyWhenARemoteCannotBeCloned(t *testing.T) {
 		Path:  grovePath,
 		Repos: []config.Repo{{Name: "origin", Source: "ssh://example.invalid" + origin, Branch: "feat/x"}},
 	}
-	if err := Sync("demo", g, cache); err == nil {
+	if err := Sync("demo", g, cache, io.Discard); err == nil {
 		t.Fatal("Sync succeeded despite an unreachable remote")
 	}
 	if _, err := os.Stat(filepath.Join(grovePath, "origin")); !os.IsNotExist(err) {
@@ -495,7 +501,7 @@ func TestGetStatus(t *testing.T) {
 		Repos: g.Repos[:1],
 		Dirs:  g.Dirs[:2],
 	}
-	if err := Sync("demo", partial, tmp); err != nil {
+	if err := Sync("demo", partial, tmp, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 
@@ -531,7 +537,7 @@ func TestGetStatusReportsBranchMismatch(t *testing.T) {
 		Path:  grovePath,
 		Repos: []config.Repo{{Name: "backend", Source: repo, Branch: "feat/one"}},
 	}
-	if err := Sync("demo", g, tmp); err != nil {
+	if err := Sync("demo", g, tmp, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	g.Repos[0].Branch = "feat/two"
@@ -612,10 +618,10 @@ func TestRemoveTakesDownWorktreesAndDirectories(t *testing.T) {
 			{Name: "ex", Source: examples, Mode: dirs.ModeSymlink},
 		},
 	}
-	if err := Sync("demo", g, tmp); err != nil {
+	if err := Sync("demo", g, tmp, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := Remove("demo", g, tmp, false); err != nil {
+	if err := Remove("demo", g, tmp, false, io.Discard); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 
@@ -643,7 +649,7 @@ func TestRemoveSkipsEntriesThatAreNotThere(t *testing.T) {
 		Repos: []config.Repo{{Name: "backend", Source: repo, Branch: "main"}},
 		Dirs:  []config.Dir{{Name: "docs", Source: docs}},
 	}
-	if err := Remove("demo", g, tmp, false); err != nil {
+	if err := Remove("demo", g, tmp, false, io.Discard); err != nil {
 		t.Errorf("Remove on an unsynced grove = %v, want nil", err)
 	}
 }
@@ -669,10 +675,10 @@ func TestRemoveUsesTheCachedCloneForRemotes(t *testing.T) {
 		Path:  grovePath,
 		Repos: []config.Repo{{Name: "repo", Source: "https://github.com/org/repo", Branch: "feat/x"}},
 	}
-	if err := Sync("demo", g, cache); err != nil {
+	if err := Sync("demo", g, cache, io.Discard); err != nil {
 		t.Fatalf("Sync: %v", err)
 	}
-	if err := Remove("demo", g, cache, false); err != nil {
+	if err := Remove("demo", g, cache, false, io.Discard); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(grovePath, "repo")); !os.IsNotExist(err) {
@@ -708,7 +714,7 @@ func TestSyncFetchesNewRemoteBranchesIntoCachedClone(t *testing.T) {
 		Path:  grovePath,
 		Repos: []config.Repo{{Name: "repo", Source: "https://github.com/org/repo", Branch: "feat/upstream"}},
 	}
-	if err := Sync("demo", g, cache); err != nil {
+	if err := Sync("demo", g, cache, io.Discard); err != nil {
 		t.Fatalf("Sync: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(grovePath, "repo", "upstream.txt")); err != nil {

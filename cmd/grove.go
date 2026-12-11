@@ -55,7 +55,7 @@ var deleteCmd = &cobra.Command{
 				return err
 			}
 			fmt.Printf("pruning worktrees for grove %q\n", name)
-			if err := grove.Remove(name, g, cacheDir, force); err != nil {
+			if err := grove.Remove(name, g, cacheDir, force, os.Stdout); err != nil {
 				return err
 			}
 			// Remove the grove directory itself if it is now empty; leave it

@@ -2,6 +2,7 @@ package grove
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -190,7 +191,11 @@ type Status struct {
 
 // Sync creates any worktrees defined in the grove config that do not yet exist
 // on disk. It does not remove worktrees that are on disk but not in config.
-func Sync(name string, g *config.Grove, cacheDir string) error {
+// Progress messages are written to out (or discarded if out is nil).
+func Sync(name string, g *config.Grove, cacheDir string, out io.Writer) error {
+	if out == nil {
+		out = io.Discard
+	}
 	if err := os.MkdirAll(g.Path, 0o755); err != nil {
 		return fmt.Errorf("grove %s: could not create directory %s: %w", name, g.Path, err)
 	}
@@ -204,12 +209,12 @@ func Sync(name string, g *config.Grove, cacheDir string) error {
 				if err := os.MkdirAll(filepath.Dir(effectiveSource), 0o755); err != nil {
 					return fmt.Errorf("grove %s, repo %s: could not create cache directory: %w", name, repo.Name, err)
 				}
-				fmt.Printf("  cloning %s → %s\n", repo.Source, effectiveSource)
+				fmt.Fprintf(out, "  cloning %s → %s\n", repo.Source, effectiveSource)
 				if err := git.Clone(repo.Source, effectiveSource); err != nil {
 					return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
 				}
 			} else {
-				fmt.Printf("  fetching %s\n", repo.Name)
+				fmt.Fprintf(out, "  fetching %s\n", repo.Name)
 				if err := git.Fetch(effectiveSource); err != nil {
 					return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
 				}
@@ -222,13 +227,13 @@ func Sync(name string, g *config.Grove, cacheDir string) error {
 			if err != nil || current == repo.Branch {
 				continue
 			}
-			fmt.Printf("  fixing branch drift %s: %s → %s\n", repo.Name, current, repo.Branch)
+			fmt.Fprintf(out, "  fixing branch drift %s: %s → %s\n", repo.Name, current, repo.Branch)
 			if err := git.SwitchBranch(dest, repo.Branch); err != nil {
 				return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
 			}
 			continue
 		}
-		fmt.Printf("  adding worktree %s → %s (%s)\n", repo.Name, dest, repo.Branch)
+		fmt.Fprintf(out, "  adding worktree %s → %s (%s)\n", repo.Name, dest, repo.Branch)
 		if err := git.WorktreeAdd(effectiveSource, dest, repo.Branch); err != nil {
 			return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
 		}
@@ -240,7 +245,7 @@ func Sync(name string, g *config.Grove, cacheDir string) error {
 			return fmt.Errorf("grove %s, dir %s: %w", name, d.Name, err)
 		}
 		if action != "" {
-			fmt.Printf("  %s\n", action)
+			fmt.Fprintf(out, "  %s\n", action)
 		}
 	}
 	return nil
@@ -257,8 +262,12 @@ func resolveSource(repo config.Repo, cacheDir string) (string, error) {
 }
 
 // Remove deletes all worktrees for the grove. If force is true, uncommitted
-// changes are discarded.
-func Remove(name string, g *config.Grove, cacheDir string, force bool) error {
+// changes are discarded. Progress messages are written to out (or discarded if
+// out is nil).
+func Remove(name string, g *config.Grove, cacheDir string, force bool, out io.Writer) error {
+	if out == nil {
+		out = io.Discard
+	}
 	for _, repo := range g.Repos {
 		dest := filepath.Join(g.Path, repo.Name)
 		if _, err := os.Stat(dest); os.IsNotExist(err) {
@@ -272,10 +281,10 @@ func Remove(name string, g *config.Grove, cacheDir string, force bool) error {
 			return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
 		}
 		if !git.IsGitRepo(source) {
-			fmt.Printf("  skipping %s: source repo %s is missing\n", repo.Name, source)
+			fmt.Fprintf(out, "  skipping %s: source repo %s is missing\n", repo.Name, source)
 			continue
 		}
-		fmt.Printf("  removing worktree %s\n", dest)
+		fmt.Fprintf(out, "  removing worktree %s\n", dest)
 		if err := git.WorktreeRemove(source, dest, force); err != nil {
 			return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
 		}
@@ -287,7 +296,7 @@ func Remove(name string, g *config.Grove, cacheDir string, force bool) error {
 		if _, err := os.Lstat(dest); os.IsNotExist(err) {
 			continue
 		}
-		fmt.Printf("  removing %s\n", dest)
+		fmt.Fprintf(out, "  removing %s\n", dest)
 		if err := dirs.Remove(dest, d.EffectiveMode(), force); err != nil {
 			return fmt.Errorf("grove %s, dir %s: %w", name, d.Name, err)
 		}

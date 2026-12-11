@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/catdevman/gitgrove/internal/grove"
 	"github.com/spf13/cobra"
@@ -30,7 +31,7 @@ are synced.`,
 				return fmt.Errorf("grove %q not found", name)
 			}
 			fmt.Printf("syncing grove %q\n", name)
-			return grove.Sync(name, g, cacheDir)
+			return grove.Sync(name, g, cacheDir, os.Stdout)
 		}
 
 		if len(cfg.Groves) == 0 {
@@ -39,7 +40,7 @@ are synced.`,
 		}
 		for _, name := range groveNames() {
 			fmt.Printf("syncing grove %q\n", name)
-			if err := grove.Sync(name, cfg.Groves[name], cacheDir); err != nil {
+			if err := grove.Sync(name, cfg.Groves[name], cacheDir, os.Stdout); err != nil {
 				return err
 			}
 		}
