@@ -195,6 +195,7 @@ path = "~/groves/my-feature"
 name = "backend"
 source = "~/code/backend"
 branch = "feat/new-api"
+copy_files = [".env", ".env.local"]   # optional: copy gitignored files into the worktree
 
 [[groves.my-feature.repos]]
 name = "frontend"

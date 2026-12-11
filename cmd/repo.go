@@ -51,6 +51,7 @@ Examples:
 		}
 		asDir, _ := cmd.Flags().GetBool("dir")
 		symlink, _ := cmd.Flags().GetBool("symlink")
+		copyFiles, _ := cmd.Flags().GetStringArray("copy-file")
 
 		mode := dirs.ModeCopy
 		if symlink {
@@ -101,11 +102,19 @@ Examples:
 				plainDirs = append(plainDirs, config.Dir{Name: entryName, Source: source, Mode: mode})
 				continue
 			}
-			repos = append(repos, config.Repo{Name: entryName, Source: source, Branch: branch})
+			repos = append(repos, config.Repo{
+				Name:      entryName,
+				Source:    source,
+				Branch:    branch,
+				CopyFiles: append([]string(nil), copyFiles...),
+			})
 		}
 
 		if symlink && len(plainDirs) == 0 {
 			return fmt.Errorf("--symlink only applies to plain directories; repos are always linked as worktrees")
+		}
+		if len(copyFiles) > 0 && len(repos) == 0 {
+			return fmt.Errorf("--copy-file only applies to repos")
 		}
 
 		g.Repos = append(g.Repos, repos...)
@@ -280,6 +289,7 @@ func init() {
 	addCmd.Flags().String("name", "", "name inside the grove (default: the source basename)")
 	addCmd.Flags().Bool("symlink", false, "symlink a plain directory instead of copying it")
 	addCmd.Flags().Bool("dir", false, "treat the source as a plain directory even if it is a git repo")
+	addCmd.Flags().StringArray("copy-file", nil, "relative file or directory to copy from the source repo into the worktree (repeatable, e.g. --copy-file .env)")
 	removeCmd.Flags().Bool("prune", false, "remove the worktree or directory from disk")
 	removeCmd.Flags().Bool("force", false, "force removal even with uncommitted changes (requires --prune)")
 }

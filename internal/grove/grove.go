@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/catdevman/gitgrove/internal/config"
@@ -74,6 +75,8 @@ func Doctor(name string, g *config.Grove, cacheDir string) []Issue {
 			issues = append(issues, Issue{repo.Name, "dest", SeverityError, fmt.Sprintf("duplicate worktree path: %s", dest)})
 		}
 		seen[dest] = true
+
+		issues = append(issues, doctorCopyFiles(repo)...)
 	}
 
 	for _, d := range g.Dirs {
@@ -103,6 +106,77 @@ func samePath(a, b string) bool {
 		b = rb
 	}
 	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+// validateCopyFilePath ensures a copy_files entry stays strictly inside the
+// repo root (relative, non-empty, no ".." escape).
+func validateCopyFilePath(rel string) error {
+	if rel == "" {
+		return fmt.Errorf("copy_files entry must not be empty")
+	}
+	if filepath.IsAbs(rel) {
+		return fmt.Errorf("copy_files entry %q must be a relative path", rel)
+	}
+	clean := filepath.Clean(rel)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("copy_files entry %q escapes the repository root", rel)
+	}
+	return nil
+}
+
+func doctorCopyFiles(repo config.Repo) []Issue {
+	var issues []Issue
+	for _, rel := range repo.CopyFiles {
+		if err := validateCopyFilePath(rel); err != nil {
+			issues = append(issues, Issue{repo.Name, "copy-files", SeverityError, err.Error()})
+			continue
+		}
+		if config.IsRemoteSource(repo.Source) {
+			issues = append(issues, Issue{repo.Name, "copy-files", SeverityWarn,
+				fmt.Sprintf("%q ignored for remote repo (no local working tree)", rel)})
+			continue
+		}
+		src := filepath.Join(repo.Source, filepath.Clean(rel))
+		if _, err := os.Lstat(src); os.IsNotExist(err) {
+			issues = append(issues, Issue{repo.Name, "copy-files", SeverityWarn,
+				fmt.Sprintf("%q not found in %s", rel, repo.Source)})
+		} else if err != nil {
+			issues = append(issues, Issue{repo.Name, "copy-files", SeverityError,
+				fmt.Sprintf("cannot stat %s: %v", src, err)})
+		} else {
+			issues = append(issues, Issue{repo.Name, "copy-files", SeverityOK, rel})
+		}
+	}
+	return issues
+}
+
+// syncCopyFiles copies configured gitignored/local files from the source repo
+// into the worktree. Existing files in the worktree are never overwritten.
+func syncCopyFiles(repo config.Repo, sourceRepo, worktreeDest string, out io.Writer) error {
+	if len(repo.CopyFiles) == 0 || config.IsRemoteSource(repo.Source) {
+		return nil
+	}
+	for _, rel := range repo.CopyFiles {
+		if err := validateCopyFilePath(rel); err != nil {
+			return err
+		}
+		clean := filepath.Clean(rel)
+		dst := filepath.Join(worktreeDest, clean)
+		if _, err := os.Lstat(dst); err == nil {
+			continue
+		}
+		src := filepath.Join(sourceRepo, clean)
+		if _, err := os.Lstat(src); os.IsNotExist(err) {
+			return fmt.Errorf("copy_files %q: source %s does not exist", rel, src)
+		} else if err != nil {
+			return fmt.Errorf("copy_files %q: %w", rel, err)
+		}
+		if err := dirs.CopyEntry(src, dst); err != nil {
+			return fmt.Errorf("copy_files %q: %w", rel, err)
+		}
+		fmt.Fprintf(out, "  copied %s → %s\n", rel, dst)
+	}
+	return nil
 }
 
 // doctorDir validates a single plain directory entry.
@@ -212,17 +286,19 @@ func Sync(name string, g *config.Grove, cacheDir string, out io.Writer) error {
 		dest := filepath.Join(g.Path, repo.Name)
 		if _, err := os.Stat(dest); err == nil {
 			current, err := git.CurrentBranch(dest)
-			if err != nil || current == repo.Branch {
-				continue
+			if err == nil && current != repo.Branch {
+				fmt.Fprintf(out, "  fixing branch drift %s: %s → %s\n", repo.Name, current, repo.Branch)
+				if err := git.SwitchBranch(dest, repo.Branch); err != nil {
+					return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
+				}
 			}
-			fmt.Fprintf(out, "  fixing branch drift %s: %s → %s\n", repo.Name, current, repo.Branch)
-			if err := git.SwitchBranch(dest, repo.Branch); err != nil {
+		} else {
+			fmt.Fprintf(out, "  adding worktree %s → %s (%s)\n", repo.Name, dest, repo.Branch)
+			if err := git.WorktreeAdd(effectiveSource, dest, repo.Branch); err != nil {
 				return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
 			}
-			continue
 		}
-		fmt.Fprintf(out, "  adding worktree %s → %s (%s)\n", repo.Name, dest, repo.Branch)
-		if err := git.WorktreeAdd(effectiveSource, dest, repo.Branch); err != nil {
+		if err := syncCopyFiles(repo, effectiveSource, dest, out); err != nil {
 			return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
 		}
 	}

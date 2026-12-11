@@ -437,6 +437,99 @@ func TestSyncDoesNotClobberACopy(t *testing.T) {
 	}
 }
 
+func TestSyncCopiesConfiguredFilesWithoutOverwriting(t *testing.T) {
+	isolate(t)
+	tmp := t.TempDir()
+	repo := initRepo(t, filepath.Join(tmp, "backend"))
+	// Create gitignored/untracked files in the source repo.
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte(".env\nconfig/local.yml\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".env"), []byte("SECRET=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "config", "local.yml"), []byte("port: 8080\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	grovePath := filepath.Join(tmp, "grove")
+	g := &config.Grove{
+		Path: grovePath,
+		Repos: []config.Repo{{
+			Name:      "backend",
+			Source:    repo,
+			Branch:    "feat/x",
+			CopyFiles: []string{".env", "config/local.yml"},
+		}},
+	}
+	if err := Sync("demo", g, tmp, io.Discard); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+
+	envPath := filepath.Join(grovePath, "backend", ".env")
+	got, err := os.ReadFile(envPath)
+	if err != nil {
+		t.Fatalf("read copied .env: %v", err)
+	}
+	if string(got) != "SECRET=1\n" {
+		t.Errorf(".env = %q, want SECRET=1\\n", got)
+	}
+	if _, err := os.Stat(filepath.Join(grovePath, "backend", "config", "local.yml")); err != nil {
+		t.Errorf("nested copy_files entry missing: %v", err)
+	}
+
+	// Re-running sync must not overwrite edits made inside the grove.
+	if err := os.WriteFile(envPath, []byte("SECRET=edited\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Sync("demo", g, tmp, io.Discard); err != nil {
+		t.Fatalf("second Sync: %v", err)
+	}
+	got, _ = os.ReadFile(envPath)
+	if string(got) != "SECRET=edited\n" {
+		t.Errorf(".env was overwritten on second sync: %q", got)
+	}
+}
+
+func TestDoctorValidatesCopyFiles(t *testing.T) {
+	isolate(t)
+	tmp := t.TempDir()
+	repo := initRepo(t, filepath.Join(tmp, "backend"))
+	gitCmd(t, repo, "branch", "feat/x")
+
+	g := &config.Grove{
+		Path: filepath.Join(tmp, "grove"),
+		Repos: []config.Repo{{
+			Name:      "backend",
+			Source:    repo,
+			Branch:    "feat/x",
+			CopyFiles: []string{"../escape", ".env"},
+		}},
+	}
+	issues := Doctor("demo", g, tmp)
+	var sawEscapeErr, sawMissingWarn bool
+	for _, issue := range issues {
+		if issue.Check != "copy-files" {
+			continue
+		}
+		if issue.Severity == SeverityError && strings.Contains(issue.Message, "escapes") {
+			sawEscapeErr = true
+		}
+		if issue.Severity == SeverityWarn && strings.Contains(issue.Message, ".env") {
+			sawMissingWarn = true
+		}
+	}
+	if !sawEscapeErr {
+		t.Errorf("expected error for escaping copy_files path, got %+v", issues)
+	}
+	if !sawMissingWarn {
+		t.Errorf("expected warning for missing .env, got %+v", issues)
+	}
+}
+
 func TestSyncReportsGroveAndEntryInErrors(t *testing.T) {
 	isolate(t)
 	tmp := t.TempDir()

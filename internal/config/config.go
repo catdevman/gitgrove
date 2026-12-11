@@ -14,9 +14,10 @@ import (
 
 // Repo is a single repository entry within a grove.
 type Repo struct {
-	Name   string `toml:"name"`
-	Source string `toml:"source"`
-	Branch string `toml:"branch"`
+	Name      string   `toml:"name"`
+	Source    string   `toml:"source"`
+	Branch    string   `toml:"branch"`
+	CopyFiles []string `toml:"copy_files,omitempty"`
 }
 
 // Dir is a plain (non-git) directory made available inside a grove. A grove
@@ -214,6 +215,9 @@ func contractPaths(cfg *Config) *Config {
 		copy(ng.Repos, g.Repos)
 		for i := range ng.Repos {
 			ng.Repos[i].Source = contractHome(ng.Repos[i].Source, home)
+			if len(ng.Repos[i].CopyFiles) > 0 {
+				ng.Repos[i].CopyFiles = append([]string(nil), ng.Repos[i].CopyFiles...)
+			}
 		}
 		copy(ng.Dirs, g.Dirs)
 		for i := range ng.Dirs {

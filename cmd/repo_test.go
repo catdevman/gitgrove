@@ -21,7 +21,11 @@ import (
 // next.
 func resetFlags(c *cobra.Command) {
 	reset := func(f *pflag.Flag) {
-		_ = f.Value.Set(f.DefValue)
+		if sv, ok := f.Value.(pflag.SliceValue); ok {
+			_ = sv.Replace(nil)
+		} else {
+			_ = f.Value.Set(f.DefValue)
+		}
 		f.Changed = false
 	}
 	c.Flags().VisitAll(reset)
@@ -394,6 +398,26 @@ func TestAddStripsGitSuffixFromRemoteName(t *testing.T) {
 	}
 	if g.Repos[1].Name != "backend" {
 		t.Errorf("repos[1].Name = %q, want backend", g.Repos[1].Name)
+	}
+}
+
+func TestAddCopyFileFlag(t *testing.T) {
+	cfgFile := testEnv(t)
+	tmp := t.TempDir()
+	repo := initRepo(t, filepath.Join(tmp, "backend"))
+	docs := makeDir(t, filepath.Join(tmp, "docs"))
+
+	runCLI(t, "--config", cfgFile, "create", "demo", "--path", filepath.Join(tmp, "grove"))
+	if _, err := runCLI(t, "--config", cfgFile, "add", "demo", repo+":feat/x", "--copy-file", ".env", "--copy-file", "config/local.yml"); err != nil {
+		t.Fatalf("add --copy-file: %v", err)
+	}
+	g := loadConfigFile(t, cfgFile).Groves["demo"]
+	if len(g.Repos) != 1 || len(g.Repos[0].CopyFiles) != 2 || g.Repos[0].CopyFiles[0] != ".env" || g.Repos[0].CopyFiles[1] != "config/local.yml" {
+		t.Errorf("CopyFiles = %+v, want [.env config/local.yml]", g.Repos[0].CopyFiles)
+	}
+
+	if _, err := runCLI(t, "--config", cfgFile, "add", "demo", docs, "--copy-file", ".env"); err == nil {
+		t.Fatal("add succeeded with --copy-file and only plain directories")
 	}
 }
 

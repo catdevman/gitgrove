@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -217,7 +218,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 			"demo": {
 				Path: filepath.Join(home, "groves", "demo"),
 				Repos: []Repo{
-					{Name: "backend", Source: filepath.Join(home, "code", "backend"), Branch: "feat/x"},
+					{Name: "backend", Source: filepath.Join(home, "code", "backend"), Branch: "feat/x", CopyFiles: []string{".env", "config/local.yml"}},
 					{Name: "frontend", Source: "https://github.com/org/frontend", Branch: "main"},
 				},
 				Dirs: []Dir{
@@ -243,7 +244,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		t.Fatalf("got %d repos and %d dirs, want 2 and 2", len(g.Repos), len(g.Dirs))
 	}
 	for i, w := range want.Groves["demo"].Repos {
-		if g.Repos[i] != w {
+		if !reflect.DeepEqual(g.Repos[i], w) {
 			t.Errorf("repo %d = %+v, want %+v", i, g.Repos[i], w)
 		}
 	}
