@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -74,10 +75,16 @@ Examples:
 			if err != nil {
 				return err
 			}
+			if !config.IsRemoteSource(source) {
+				source, err = normalizeLocalPath(source)
+				if err != nil {
+					return err
+				}
+			}
 
 			entryName := name
 			if entryName == "" {
-				entryName = filepath.Base(filepath.Clean(source))
+				entryName = defaultEntryName(source)
 			}
 			if entryName == "" || entryName == "." || entryName == string(filepath.Separator) {
 				return fmt.Errorf("could not derive a name from %q — pass --name", arg)
@@ -157,6 +164,39 @@ func parseAddArg(arg string, asDir bool) (source, branch string, err error) {
 		return "", "", fmt.Errorf("invalid argument %q: source and branch must both be non-empty", arg)
 	}
 	return source, branch, nil
+}
+
+// normalizeLocalPath expands a leading "~/" and resolves relative paths against
+// the current working directory so the saved config stays valid regardless of
+// where subsequent commands are run from.
+func normalizeLocalPath(p string) (string, error) {
+	if strings.HasPrefix(p, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("could not determine home directory: %w", err)
+		}
+		p = filepath.Join(home, p[2:])
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", fmt.Errorf("could not resolve path %q: %w", p, err)
+	}
+	return abs, nil
+}
+
+// defaultEntryName derives the directory name inside a grove from a source path
+// or remote URL. For remote URLs, any trailing ".git" suffix is stripped so
+// "git@github.com:org/repo.git" becomes "repo".
+func defaultEntryName(source string) string {
+	if config.IsRemoteSource(source) {
+		s := strings.TrimRight(source, "/")
+		// Handle SCP-style URLs with no slash (e.g. git@host:repo.git).
+		if idx := strings.LastIndexAny(s, "/:"); idx != -1 {
+			s = s[idx+1:]
+		}
+		return strings.TrimSuffix(s, ".git")
+	}
+	return filepath.Base(filepath.Clean(source))
 }
 
 // checkDirSource rejects a git repo added as a plain directory. Copying a repo

@@ -351,6 +351,52 @@ func TestAddUnknownGrove(t *testing.T) {
 	}
 }
 
+func TestAddNormalizesRelativePaths(t *testing.T) {
+	cfgFile := testEnv(t)
+	tmp := t.TempDir()
+	repo := initRepo(t, filepath.Join(tmp, "backend"))
+	docs := makeDir(t, filepath.Join(tmp, "docs"), "README.md")
+
+	t.Chdir(tmp)
+
+	runCLI(t, "--config", cfgFile, "create", "demo", "--path", filepath.Join(tmp, "grove"))
+	if _, err := runCLI(t, "--config", cfgFile, "add", "demo", "./backend:feat/x", "./docs"); err != nil {
+		t.Fatalf("add relative paths: %v", err)
+	}
+
+	g := loadConfigFile(t, cfgFile).Groves["demo"]
+	if len(g.Repos) != 1 || g.Repos[0].Source != repo || g.Repos[0].Name != "backend" {
+		t.Errorf("repos = %+v, want source %q and name backend", g.Repos, repo)
+	}
+	if len(g.Dirs) != 1 || g.Dirs[0].Source != docs || g.Dirs[0].Name != "docs" {
+		t.Errorf("dirs = %+v, want source %q and name docs", g.Dirs, docs)
+	}
+}
+
+func TestAddStripsGitSuffixFromRemoteName(t *testing.T) {
+	cfgFile := testEnv(t)
+	tmp := t.TempDir()
+
+	runCLI(t, "--config", cfgFile, "create", "demo", "--path", filepath.Join(tmp, "grove"))
+	if _, err := runCLI(t, "--config", cfgFile, "add", "demo",
+		"https://github.com/org/frontend.git:main",
+		"git@github.com:org/backend.git:feat/x",
+	); err != nil {
+		t.Fatalf("add remotes: %v", err)
+	}
+
+	g := loadConfigFile(t, cfgFile).Groves["demo"]
+	if len(g.Repos) != 2 {
+		t.Fatalf("got %d repos, want 2", len(g.Repos))
+	}
+	if g.Repos[0].Name != "frontend" {
+		t.Errorf("repos[0].Name = %q, want frontend", g.Repos[0].Name)
+	}
+	if g.Repos[1].Name != "backend" {
+		t.Errorf("repos[1].Name = %q, want backend", g.Repos[1].Name)
+	}
+}
+
 // --- remove ------------------------------------------------------------
 
 func TestRemoveRepoAndDirectory(t *testing.T) {
