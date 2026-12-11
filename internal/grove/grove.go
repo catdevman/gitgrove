@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/catdevman/gitgrove/internal/config"
 	"github.com/catdevman/gitgrove/internal/dirs"
@@ -199,26 +200,13 @@ func Sync(name string, g *config.Grove, cacheDir string, out io.Writer) error {
 	if err := os.MkdirAll(g.Path, 0o755); err != nil {
 		return fmt.Errorf("grove %s: could not create directory %s: %w", name, g.Path, err)
 	}
+	if err := syncRemotes(name, g.Repos, cacheDir, out); err != nil {
+		return err
+	}
 	for _, repo := range g.Repos {
 		effectiveSource, err := resolveSource(repo, cacheDir)
 		if err != nil {
 			return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
-		}
-		if config.IsRemoteSource(repo.Source) {
-			if !git.IsGitRepo(effectiveSource) {
-				if err := os.MkdirAll(filepath.Dir(effectiveSource), 0o755); err != nil {
-					return fmt.Errorf("grove %s, repo %s: could not create cache directory: %w", name, repo.Name, err)
-				}
-				fmt.Fprintf(out, "  cloning %s → %s\n", repo.Source, effectiveSource)
-				if err := git.Clone(repo.Source, effectiveSource); err != nil {
-					return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
-				}
-			} else {
-				fmt.Fprintf(out, "  fetching %s\n", repo.Name)
-				if err := git.Fetch(effectiveSource); err != nil {
-					return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
-				}
-			}
 		}
 
 		dest := filepath.Join(g.Path, repo.Name)
@@ -246,6 +234,85 @@ func Sync(name string, g *config.Grove, cacheDir string, out io.Writer) error {
 		}
 		if action != "" {
 			fmt.Fprintf(out, "  %s\n", action)
+		}
+	}
+	return nil
+}
+
+// syncRemotes clones or fetches all remote repos in parallel (deduplicated by
+// cache path so two entries sharing a remote URL never race on the same bare
+// clone).
+func syncRemotes(groveName string, repos []config.Repo, cacheDir string, out io.Writer) error {
+	type remoteTask struct {
+		repoName  string
+		remoteURL string
+		clonePath string
+	}
+
+	seen := make(map[string]bool)
+	var tasks []remoteTask
+	for _, repo := range repos {
+		if !config.IsRemoteSource(repo.Source) {
+			continue
+		}
+		clonePath, err := resolveSource(repo, cacheDir)
+		if err != nil {
+			return fmt.Errorf("grove %s, repo %s: %w", groveName, repo.Name, err)
+		}
+		if seen[clonePath] {
+			continue
+		}
+		seen[clonePath] = true
+		tasks = append(tasks, remoteTask{
+			repoName:  repo.Name,
+			remoteURL: repo.Source,
+			clonePath: clonePath,
+		})
+	}
+	if len(tasks) == 0 {
+		return nil
+	}
+
+	const maxConcurrent = 4
+	sem := make(chan struct{}, maxConcurrent)
+	errs := make([]error, len(tasks))
+	var outMu sync.Mutex
+	var wg sync.WaitGroup
+
+	for i, task := range tasks {
+		wg.Add(1)
+		go func(idx int, t remoteTask) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			if !git.IsGitRepo(t.clonePath) {
+				if err := os.MkdirAll(filepath.Dir(t.clonePath), 0o755); err != nil {
+					errs[idx] = fmt.Errorf("grove %s, repo %s: could not create cache directory: %w", groveName, t.repoName, err)
+					return
+				}
+				outMu.Lock()
+				fmt.Fprintf(out, "  cloning %s → %s\n", t.remoteURL, t.clonePath)
+				outMu.Unlock()
+				if err := git.Clone(t.remoteURL, t.clonePath); err != nil {
+					errs[idx] = fmt.Errorf("grove %s, repo %s: %w", groveName, t.repoName, err)
+				}
+				return
+			}
+
+			outMu.Lock()
+			fmt.Fprintf(out, "  fetching %s\n", t.repoName)
+			outMu.Unlock()
+			if err := git.Fetch(t.clonePath); err != nil {
+				errs[idx] = fmt.Errorf("grove %s, repo %s: %w", groveName, t.repoName, err)
+			}
+		}(i, task)
+	}
+	wg.Wait()
+
+	for _, err := range errs {
+		if err != nil {
+			return err
 		}
 	}
 	return nil

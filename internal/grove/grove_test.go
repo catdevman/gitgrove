@@ -721,3 +721,47 @@ func TestSyncFetchesNewRemoteBranchesIntoCachedClone(t *testing.T) {
 		t.Errorf("worktree did not receive newly fetched branch: %v", err)
 	}
 }
+
+func TestSyncFetchesMultipleRemotesInParallel(t *testing.T) {
+	isolate(t)
+	tmp := t.TempDir()
+	cache := filepath.Join(tmp, "cache")
+	grovePath := filepath.Join(tmp, "grove")
+
+	var repos []config.Repo
+	for _, name := range []string{"alpha", "beta", "gamma"} {
+		origin := initRepo(t, filepath.Join(tmp, "origin-"+name))
+		clonePath := filepath.Join(cache, "github.com", "org", name)
+		if err := os.MkdirAll(filepath.Dir(clonePath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := git.Clone(origin, clonePath); err != nil {
+			t.Fatal(err)
+		}
+		// Push a fresh branch after caching to ensure each remote is fetched.
+		gitCmd(t, origin, "checkout", "-q", "-b", "feat/"+name)
+		if err := os.WriteFile(filepath.Join(origin, name+".txt"), []byte(name+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitCmd(t, origin, "add", "-A")
+		gitCmd(t, origin, "commit", "-qm", name)
+		gitCmd(t, origin, "checkout", "-q", "main")
+
+		repos = append(repos, config.Repo{
+			Name:   name,
+			Source: "https://github.com/org/" + name,
+			Branch: "feat/" + name,
+		})
+	}
+
+	var buf bytes.Buffer
+	g := &config.Grove{Path: grovePath, Repos: repos}
+	if err := Sync("demo", g, cache, &buf); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	for _, name := range []string{"alpha", "beta", "gamma"} {
+		if _, err := os.Stat(filepath.Join(grovePath, name, name+".txt")); err != nil {
+			t.Errorf("%s did not receive fetched branch: %v", name, err)
+		}
+	}
+}
