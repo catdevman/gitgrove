@@ -52,10 +52,14 @@ type Config struct {
 }
 
 // EffectiveCacheDir returns the configured cache directory, or the default
-// (~/.local/share/gitgrove/repos) when none is set.
+// ($XDG_DATA_HOME/gitgrove/repos, falling back to ~/.local/share/gitgrove/repos)
+// when none is set.
 func (c *Config) EffectiveCacheDir() (string, error) {
 	if c.CacheDir != "" {
 		return c.CacheDir, nil
+	}
+	if xdg := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(xdg) {
+		return filepath.Join(xdg, "gitgrove", "repos"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -103,8 +107,13 @@ func parseRemoteURL(remoteURL string) (host, repoPath string, err error) {
 	return
 }
 
-// DefaultPath returns the default config file path (~/.config/gitgrove/config.toml).
+// DefaultPath returns the default config file path
+// ($XDG_CONFIG_HOME/gitgrove/config.toml, falling back to
+// ~/.config/gitgrove/config.toml).
 func DefaultPath() (string, error) {
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(xdg) {
+		return filepath.Join(xdg, "gitgrove", "config.toml"), nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("could not determine home directory: %w", err)

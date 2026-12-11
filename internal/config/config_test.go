@@ -60,6 +60,7 @@ func TestRemoteClonePathRejectsMalformedSCPURL(t *testing.T) {
 func TestEffectiveCacheDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", "")
 
 	cfg := &Config{}
 	got, err := cfg.EffectiveCacheDir()
@@ -69,6 +70,18 @@ func TestEffectiveCacheDir(t *testing.T) {
 	want := filepath.Join(home, ".local", "share", "gitgrove", "repos")
 	if got != want {
 		t.Errorf("default cache dir = %q, want %q", got, want)
+	}
+
+	xdgData := filepath.Join(t.TempDir(), "xdg-data")
+	t.Setenv("XDG_DATA_HOME", xdgData)
+	if got, _ := cfg.EffectiveCacheDir(); got != filepath.Join(xdgData, "gitgrove", "repos") {
+		t.Errorf("XDG cache dir = %q, want %q", got, filepath.Join(xdgData, "gitgrove", "repos"))
+	}
+
+	// Per the XDG spec, relative paths in XDG_* env vars are ignored.
+	t.Setenv("XDG_DATA_HOME", "relative/path")
+	if got, _ := cfg.EffectiveCacheDir(); got != want {
+		t.Errorf("relative XDG_DATA_HOME = %q, want fallback %q", got, want)
 	}
 
 	cfg.CacheDir = "/somewhere/else"
@@ -326,12 +339,26 @@ func TestSaveLeavesNoTempFiles(t *testing.T) {
 func TestDefaultPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+
 	got, err := DefaultPath()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(home, ".config", "gitgrove", "config.toml"); got != want {
+	want := filepath.Join(home, ".config", "gitgrove", "config.toml")
+	if got != want {
 		t.Errorf("DefaultPath = %q, want %q", got, want)
+	}
+
+	xdgCfg := filepath.Join(t.TempDir(), "xdg-config")
+	t.Setenv("XDG_CONFIG_HOME", xdgCfg)
+	if got, _ := DefaultPath(); got != filepath.Join(xdgCfg, "gitgrove", "config.toml") {
+		t.Errorf("XDG DefaultPath = %q, want %q", got, filepath.Join(xdgCfg, "gitgrove", "config.toml"))
+	}
+
+	t.Setenv("XDG_CONFIG_HOME", "relative/config")
+	if got, _ := DefaultPath(); got != want {
+		t.Errorf("relative XDG_CONFIG_HOME = %q, want fallback %q", got, want)
 	}
 }
 
@@ -366,6 +393,8 @@ func TestRemoteClonePathRejectsUnparsableURL(t *testing.T) {
 // rather than silently writing somewhere unexpected.
 func TestHomeDirectoryFailures(t *testing.T) {
 	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
 
 	if _, err := DefaultPath(); err == nil {
 		t.Error("DefaultPath succeeded with no home directory")
