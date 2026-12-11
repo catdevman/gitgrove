@@ -433,7 +433,14 @@ func TestWorktreeForBranch(t *testing.T) {
 	repo := initRepo(t)
 	gitCmd(t, repo, "branch", "feature")
 
-	if got, ok := WorktreeForBranch(repo, "main"); !ok || got != repo {
+	resolve := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return p
+	}
+
+	if got, ok := WorktreeForBranch(repo, "main"); !ok || resolve(got) != resolve(repo) {
 		t.Errorf("WorktreeForBranch(main) = (%q, %v), want (%q, true)", got, ok, repo)
 	}
 	if _, ok := WorktreeForBranch(repo, "feature"); ok {
@@ -444,7 +451,7 @@ func TestWorktreeForBranch(t *testing.T) {
 	if err := WorktreeAdd(repo, dest, "feature"); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := WorktreeForBranch(repo, "feature"); !ok || got != dest {
+	if got, ok := WorktreeForBranch(repo, "feature"); !ok || resolve(got) != resolve(dest) {
 		t.Errorf("WorktreeForBranch(feature) = (%q, %v), want (%q, true)", got, ok, dest)
 	}
 }
