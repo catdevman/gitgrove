@@ -291,5 +291,5 @@ func init() {
 	addCmd.Flags().Bool("dir", false, "treat the source as a plain directory even if it is a git repo")
 	addCmd.Flags().StringArray("copy-file", nil, "relative file or directory to copy from the source repo into the worktree (repeatable, e.g. --copy-file .env)")
 	removeCmd.Flags().Bool("prune", false, "remove the worktree or directory from disk")
-	removeCmd.Flags().Bool("force", false, "force removal even with uncommitted changes (requires --prune)")
+	removeCmd.Flags().Bool("force", false, "force removal even with uncommitted changes or unpushed commits (requires --prune)")
 }

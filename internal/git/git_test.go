@@ -449,6 +449,65 @@ func TestWorktreeForBranch(t *testing.T) {
 	}
 }
 
+func TestIsDirtyAndUnpushedCount(t *testing.T) {
+	isolate(t)
+	origin := initRepo(t)
+	clone := filepath.Join(t.TempDir(), "clone")
+	if err := Clone(origin, clone); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(t.TempDir(), "wt")
+	if err := WorktreeAdd(clone, wt, "main"); err != nil {
+		t.Fatal(err)
+	}
+
+	dirty, err := IsDirty(wt)
+	if err != nil || dirty {
+		t.Fatalf("clean worktree IsDirty = (%v, %v), want (false, nil)", dirty, err)
+	}
+	if n, err := UnpushedCount(wt); err != nil || n != 0 {
+		t.Fatalf("synced worktree UnpushedCount = (%d, %v), want (0, nil)", n, err)
+	}
+
+	// Untracked/modified file makes it dirty.
+	if err := os.WriteFile(filepath.Join(wt, "wip.txt"), []byte("wip\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if dirty, err := IsDirty(wt); err != nil || !dirty {
+		t.Errorf("dirty worktree IsDirty = (%v, %v), want (true, nil)", dirty, err)
+	}
+
+	// Committing makes it clean, with 1 unpushed commit ahead of origin/main.
+	gitCmd(t, wt, "add", "-A")
+	gitCmd(t, wt, "commit", "-qm", "local work")
+	if dirty, err := IsDirty(wt); err != nil || dirty {
+		t.Errorf("committed worktree IsDirty = (%v, %v), want (false, nil)", dirty, err)
+	}
+	if n, err := UnpushedCount(wt); err != nil || n != 1 {
+		t.Errorf("UnpushedCount with upstream = (%d, %v), want (1, nil)", n, err)
+	}
+
+	// A new branch with no upstream still reports unpushed commits against remotes.
+	wtNew := filepath.Join(t.TempDir(), "wt-new")
+	if err := WorktreeAdd(clone, wtNew, "feat/local-only"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wtNew, "new.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCmd(t, wtNew, "add", "-A")
+	gitCmd(t, wtNew, "commit", "-qm", "unpushed on new branch")
+	if n, err := UnpushedCount(wtNew); err != nil || n != 1 {
+		t.Errorf("UnpushedCount without upstream = (%d, %v), want (1, nil)", n, err)
+	}
+
+	// A purely local repo with no remotes reports 0 unpushed commits.
+	localOnly := initRepo(t)
+	if n, err := UnpushedCount(localOnly); err != nil || n != 0 {
+		t.Errorf("UnpushedCount for local-only repo = (%d, %v), want (0, nil)", n, err)
+	}
+}
+
 func TestRunReportsStderr(t *testing.T) {
 	isolate(t)
 	err := run(t.TempDir(), "rev-parse", "--verify", "HEAD")

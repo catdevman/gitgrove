@@ -404,12 +404,18 @@ func resolveSource(repo config.Repo, cacheDir string) (string, error) {
 	return config.RemoteClonePath(cacheDir, repo.Source)
 }
 
-// Remove deletes all worktrees for the grove. If force is true, uncommitted
-// changes are discarded. Progress messages are written to out (or discarded if
-// out is nil).
+// Remove deletes all worktrees for the grove. Unless force is true, it checks
+// every worktree up front and refuses if any has uncommitted changes or
+// unpushed commits, so teardown never partially deletes a grove. Progress
+// messages are written to out (or discarded if out is nil).
 func Remove(name string, g *config.Grove, cacheDir string, force bool, out io.Writer) error {
 	if out == nil {
 		out = io.Discard
+	}
+	if !force {
+		if err := checkCleanForRemoval(name, g); err != nil {
+			return err
+		}
 	}
 	for _, repo := range g.Repos {
 		dest := filepath.Join(g.Path, repo.Name)
@@ -443,6 +449,34 @@ func Remove(name string, g *config.Grove, cacheDir string, force bool, out io.Wr
 		if err := dirs.Remove(dest, d.EffectiveMode(), force); err != nil {
 			return fmt.Errorf("grove %s, dir %s: %w", name, d.Name, err)
 		}
+	}
+	return nil
+}
+
+func checkCleanForRemoval(groveName string, g *config.Grove) error {
+	var problems []string
+	for _, repo := range g.Repos {
+		dest := filepath.Join(g.Path, repo.Name)
+		if _, err := os.Stat(dest); os.IsNotExist(err) {
+			continue
+		}
+		var reasons []string
+		if dirty, err := git.IsDirty(dest); err == nil && dirty {
+			reasons = append(reasons, "uncommitted changes")
+		}
+		if n, err := git.UnpushedCount(dest); err == nil && n > 0 {
+			noun := "commit"
+			if n > 1 {
+				noun = "commits"
+			}
+			reasons = append(reasons, fmt.Sprintf("%d unpushed %s", n, noun))
+		}
+		if len(reasons) > 0 {
+			problems = append(problems, fmt.Sprintf("%s: %s", repo.Name, strings.Join(reasons, ", ")))
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("grove %s has unsaved work (%s) — pass --force to remove anyway", groveName, strings.Join(problems, "; "))
 	}
 	return nil
 }

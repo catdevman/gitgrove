@@ -92,5 +92,5 @@ var listCmd = &cobra.Command{
 func init() {
 	createCmd.Flags().String("path", "", "path for the grove directory (default: ~/groves/<name>)")
 	deleteCmd.Flags().Bool("prune", false, "remove worktrees and plain directories from disk")
-	deleteCmd.Flags().Bool("force", false, "force removal even with uncommitted changes (requires --prune)")
+	deleteCmd.Flags().Bool("force", false, "force removal even with uncommitted changes or unpushed commits (requires --prune)")
 }

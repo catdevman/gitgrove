@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -180,6 +181,55 @@ func CurrentBranch(worktreePath string) (string, error) {
 	}
 	branch := string(bytes.TrimSpace(stdout.Bytes()))
 	return branch, nil
+}
+
+// IsDirty reports whether the worktree at worktreePath has uncommitted changes
+// (staged, unstaged, or untracked files).
+func IsDirty(worktreePath string) (bool, error) {
+	cmd := exec.Command("git", "-C", worktreePath, "status", "--porcelain")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return false, fmt.Errorf("git status in %s: %w — %s", worktreePath, err, stderr.String())
+	}
+	return len(bytes.TrimSpace(stdout.Bytes())) > 0, nil
+}
+
+// UnpushedCount returns the number of commits on HEAD that have not been pushed
+// to a remote. When an upstream branch is configured, it counts commits ahead
+// of @{upstream}. Otherwise, if the repository has any remote-tracking refs, it
+// counts commits reachable from HEAD but not from any remote ref. Purely local
+// repositories with no remotes report 0.
+func UnpushedCount(worktreePath string) (int, error) {
+	var args []string
+	switch {
+	case refExists(worktreePath, "@{upstream}"):
+		args = []string{"-C", worktreePath, "rev-list", "--count", "@{upstream}..HEAD"}
+	case hasRemoteRefs(worktreePath):
+		args = []string{"-C", worktreePath, "rev-list", "--count", "HEAD", "--not", "--remotes"}
+	default:
+		return 0, nil
+	}
+
+	cmd := exec.Command("git", args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return 0, fmt.Errorf("git rev-list in %s: %w — %s", worktreePath, err, stderr.String())
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(stdout.String()))
+	if err != nil {
+		return 0, fmt.Errorf("parse commit count in %s: %w", worktreePath, err)
+	}
+	return n, nil
+}
+
+func hasRemoteRefs(repoPath string) bool {
+	cmd := exec.Command("git", "-C", repoPath, "for-each-ref", "--count=1", "refs/remotes/")
+	out, err := cmd.Output()
+	return err == nil && len(bytes.TrimSpace(out)) > 0
 }
 
 func run(repoPath string, args ...string) error {

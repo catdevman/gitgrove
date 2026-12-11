@@ -858,3 +858,64 @@ func TestSyncFetchesMultipleRemotesInParallel(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveBlocksOnDirtyOrUnpushedWorkWithoutPartialDeletion(t *testing.T) {
+	isolate(t)
+	tmp := t.TempDir()
+	cleanRepo := initRepo(t, filepath.Join(tmp, "clean"))
+	origin := initRepo(t, filepath.Join(tmp, "origin"))
+	cache := filepath.Join(tmp, "cache")
+	grovePath := filepath.Join(tmp, "grove")
+
+	clonePath := filepath.Join(cache, "github.com", "org", "remote")
+	if err := os.MkdirAll(filepath.Dir(clonePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := git.Clone(origin, clonePath); err != nil {
+		t.Fatal(err)
+	}
+
+	g := &config.Grove{
+		Path: grovePath,
+		Repos: []config.Repo{
+			{Name: "clean", Source: cleanRepo, Branch: "feat/clean"},
+			{Name: "remote", Source: "https://github.com/org/remote", Branch: "main"},
+		},
+	}
+	if err := Sync("demo", g, cache, io.Discard); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+
+	// Make an unpushed commit in remote, and leave an untracked file too.
+	remoteWT := filepath.Join(grovePath, "remote")
+	if err := os.WriteFile(filepath.Join(remoteWT, "committed.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCmd(t, remoteWT, "add", "-A")
+	gitCmd(t, remoteWT, "commit", "-qm", "unpushed")
+	if err := os.WriteFile(filepath.Join(remoteWT, "dirty.txt"), []byte("wip\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	err := Remove("demo", g, cache, false, io.Discard)
+	if err == nil {
+		t.Fatal("Remove succeeded despite uncommitted changes and unpushed commits")
+	}
+	if !strings.Contains(err.Error(), "uncommitted changes") || !strings.Contains(err.Error(), "1 unpushed commit") {
+		t.Errorf("error = %v, want both uncommitted changes and unpushed commit reported", err)
+	}
+	// Pre-check must prevent partial deletion of the earlier clean repo.
+	if _, err := os.Stat(filepath.Join(grovePath, "clean")); err != nil {
+		t.Errorf("clean repo was deleted even though Remove aborted: %v", err)
+	}
+
+	// With force=true, removal proceeds cleanly.
+	if err := Remove("demo", g, cache, true, io.Discard); err != nil {
+		t.Fatalf("forced Remove: %v", err)
+	}
+	for _, name := range []string{"clean", "remote"} {
+		if _, err := os.Stat(filepath.Join(grovePath, name)); !os.IsNotExist(err) {
+			t.Errorf("%s still exists after forced Remove", name)
+		}
+	}
+}
