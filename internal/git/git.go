@@ -3,6 +3,7 @@ package git
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -18,7 +19,15 @@ func WorktreeAdd(sourcePath, destPath, branch string) error {
 	if remote, ok := remoteTrackingRef(sourcePath, branch); ok {
 		return run(sourcePath, "worktree", "add", "--track", "-b", branch, destPath, remote)
 	}
+	if !refExists(sourcePath, "HEAD") && refExists(sourcePath, "refs/remotes/origin/HEAD") {
+		return run(sourcePath, "worktree", "add", "--no-track", "-b", branch, destPath, "origin/HEAD")
+	}
 	return run(sourcePath, "worktree", "add", "-b", branch, destPath)
+}
+
+func refExists(repoPath, ref string) bool {
+	cmd := exec.Command("git", "-C", repoPath, "rev-parse", "--verify", "--quiet", ref)
+	return cmd.Run() == nil
 }
 
 // BranchExists reports whether branch exists as a local branch in the repo at
@@ -73,13 +82,45 @@ func SwitchBranch(worktreePath, branch string) error {
 	return run(worktreePath, "checkout", "-b", branch)
 }
 
-// Clone clones remoteURL into localPath.
+// Clone creates a bare clone of remoteURL at localPath configured with a
+// standard origin fetch refspec (+refs/heads/*:refs/remotes/origin/*).
+//
+// Using a bare clone means no branch is checked out in the cache directory
+// itself, so groves can check out the default branch (e.g. main) as a worktree
+// without colliding with the cache. Keeping remote branches under
+// refs/remotes/origin/* lets subsequent Fetch calls stay up to date without
+// conflicting with branches checked out in worktrees.
 func Clone(remoteURL, localPath string) error {
-	cmd := exec.Command("git", "clone", remoteURL, localPath)
+	if err := runCmd("git", "init", "--bare", "--quiet", localPath); err != nil {
+		return fmt.Errorf("git clone %s: %w", remoteURL, err)
+	}
+	cleanup := func() { _ = os.RemoveAll(localPath) }
+	if err := run(localPath, "remote", "add", "origin", remoteURL); err != nil {
+		cleanup()
+		return fmt.Errorf("git clone %s: %w", remoteURL, err)
+	}
+	if err := run(localPath, "fetch", "--prune", "origin"); err != nil {
+		cleanup()
+		return fmt.Errorf("git clone %s: %w", remoteURL, err)
+	}
+	// Record origin's default branch in refs/remotes/origin/HEAD so creating a
+	// brand-new branch has a valid start point without checking out any branch
+	// in the bare cache.
+	_ = run(localPath, "remote", "set-head", "origin", "--auto")
+	return nil
+}
+
+// Fetch updates remote-tracking refs in repoPath from origin.
+func Fetch(repoPath string) error {
+	return run(repoPath, "fetch", "--prune", "origin")
+}
+
+func runCmd(name string, args ...string) error {
+	cmd := exec.Command(name, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git clone %s: %w — %s", remoteURL, err, stderr.String())
+		return fmt.Errorf("%s %v: %w — %s", name, args, err, stderr.String())
 	}
 	return nil
 }

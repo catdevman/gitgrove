@@ -648,3 +648,39 @@ func TestRemoveUsesTheCachedCloneForRemotes(t *testing.T) {
 		t.Error("worktree for a remote-sourced repo was not removed")
 	}
 }
+
+func TestSyncFetchesNewRemoteBranchesIntoCachedClone(t *testing.T) {
+	isolate(t)
+	tmp := t.TempDir()
+	origin := initRepo(t, filepath.Join(tmp, "origin"))
+	cache := filepath.Join(tmp, "cache")
+	grovePath := filepath.Join(tmp, "grove")
+
+	clonePath := filepath.Join(cache, "github.com", "org", "repo")
+	if err := os.MkdirAll(filepath.Dir(clonePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := git.Clone(origin, clonePath); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add a branch to origin after the cache was populated.
+	gitCmd(t, origin, "checkout", "-q", "-b", "feat/upstream")
+	if err := os.WriteFile(filepath.Join(origin, "upstream.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCmd(t, origin, "add", "-A")
+	gitCmd(t, origin, "commit", "-qm", "upstream commit")
+	gitCmd(t, origin, "checkout", "-q", "main")
+
+	g := &config.Grove{
+		Path:  grovePath,
+		Repos: []config.Repo{{Name: "repo", Source: "https://github.com/org/repo", Branch: "feat/upstream"}},
+	}
+	if err := Sync("demo", g, cache); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(grovePath, "repo", "upstream.txt")); err != nil {
+		t.Errorf("worktree did not receive newly fetched branch: %v", err)
+	}
+}

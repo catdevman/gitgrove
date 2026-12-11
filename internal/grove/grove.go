@@ -180,13 +180,20 @@ func Sync(name string, g *config.Grove, cacheDir string) error {
 		if err != nil {
 			return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
 		}
-		if !git.IsGitRepo(effectiveSource) && config.IsRemoteSource(repo.Source) {
-			if err := os.MkdirAll(filepath.Dir(effectiveSource), 0o755); err != nil {
-				return fmt.Errorf("grove %s, repo %s: could not create cache directory: %w", name, repo.Name, err)
-			}
-			fmt.Printf("  cloning %s → %s\n", repo.Source, effectiveSource)
-			if err := git.Clone(repo.Source, effectiveSource); err != nil {
-				return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
+		if config.IsRemoteSource(repo.Source) {
+			if !git.IsGitRepo(effectiveSource) {
+				if err := os.MkdirAll(filepath.Dir(effectiveSource), 0o755); err != nil {
+					return fmt.Errorf("grove %s, repo %s: could not create cache directory: %w", name, repo.Name, err)
+				}
+				fmt.Printf("  cloning %s → %s\n", repo.Source, effectiveSource)
+				if err := git.Clone(repo.Source, effectiveSource); err != nil {
+					return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
+				}
+			} else {
+				fmt.Printf("  fetching %s\n", repo.Name)
+				if err := git.Fetch(effectiveSource); err != nil {
+					return fmt.Errorf("grove %s, repo %s: %w", name, repo.Name, err)
+				}
 			}
 		}
 

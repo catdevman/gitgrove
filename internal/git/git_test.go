@@ -281,11 +281,78 @@ func TestSwitchBranchTracksRemote(t *testing.T) {
 	if err := Clone(origin, clone); err != nil {
 		t.Fatal(err)
 	}
-	if err := SwitchBranch(clone, "feature"); err != nil {
+	wt := filepath.Join(t.TempDir(), "wt")
+	if err := WorktreeAdd(clone, wt, "main"); err != nil {
+		t.Fatalf("WorktreeAdd main: %v", err)
+	}
+	if err := SwitchBranch(wt, "feature"); err != nil {
 		t.Fatalf("SwitchBranch: %v", err)
 	}
-	if up := gitCmd(t, clone, "rev-parse", "--abbrev-ref", "feature@{upstream}"); up != "origin/feature" {
+	if up := gitCmd(t, wt, "rev-parse", "--abbrev-ref", "feature@{upstream}"); up != "origin/feature" {
 		t.Errorf("upstream = %q, want origin/feature", up)
+	}
+}
+
+func TestCloneIsBareAndAllowsDefaultBranchWorktree(t *testing.T) {
+	isolate(t)
+	origin := initRepo(t)
+
+	clone := filepath.Join(t.TempDir(), "clone")
+	if err := Clone(origin, clone); err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+	if got := gitCmd(t, clone, "rev-parse", "--is-bare-repository"); got != "true" {
+		t.Errorf("is-bare-repository = %q, want true", got)
+	}
+
+	// Checking out the default branch (main) as a worktree must succeed — a
+	// non-bare clone would already have main checked out in the cache dir.
+	dest := filepath.Join(t.TempDir(), "wt-main")
+	if err := WorktreeAdd(clone, dest, "main"); err != nil {
+		t.Fatalf("WorktreeAdd main: %v", err)
+	}
+	if got, _ := CurrentBranch(dest); got != "main" {
+		t.Errorf("branch = %q, want main", got)
+	}
+
+	// Creating a brand-new branch from HEAD must also work on the bare clone.
+	fresh := filepath.Join(t.TempDir(), "wt-fresh")
+	if err := WorktreeAdd(clone, fresh, "feat/brand-new"); err != nil {
+		t.Fatalf("WorktreeAdd feat/brand-new: %v", err)
+	}
+	if got, _ := CurrentBranch(fresh); got != "feat/brand-new" {
+		t.Errorf("branch = %q, want feat/brand-new", got)
+	}
+}
+
+func TestFetchUpdatesRemoteBranches(t *testing.T) {
+	isolate(t)
+	origin := initRepo(t)
+
+	clone := filepath.Join(t.TempDir(), "clone")
+	if err := Clone(origin, clone); err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+
+	// Push a new branch to origin after the initial clone.
+	gitCmd(t, origin, "checkout", "-q", "-b", "feat/later")
+	if err := os.WriteFile(filepath.Join(origin, "later.txt"), []byte("later\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCmd(t, origin, "add", "-A")
+	gitCmd(t, origin, "commit", "-qm", "later work")
+	gitCmd(t, origin, "checkout", "-q", "main")
+
+	if err := Fetch(clone); err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+
+	dest := filepath.Join(t.TempDir(), "wt-later")
+	if err := WorktreeAdd(clone, dest, "feat/later"); err != nil {
+		t.Fatalf("WorktreeAdd feat/later: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "later.txt")); err != nil {
+		t.Errorf("fetched branch content missing: %v", err)
 	}
 }
 
