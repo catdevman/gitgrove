@@ -35,6 +35,7 @@ func Doctor(name string, g *config.Grove, cacheDir string) []Issue {
 
 	for _, repo := range g.Repos {
 		dest := filepath.Join(g.Path, repo.Name)
+		var localSource string
 
 		if config.IsRemoteSource(repo.Source) {
 			clonePath, err := config.RemoteClonePath(cacheDir, repo.Source)
@@ -43,6 +44,7 @@ func Doctor(name string, g *config.Grove, cacheDir string) []Issue {
 				continue
 			}
 			if git.IsGitRepo(clonePath) {
+				localSource = clonePath
 				issues = append(issues, Issue{repo.Name, "source", SeverityOK, fmt.Sprintf("cached at %s", clonePath)})
 			} else {
 				issues = append(issues, Issue{repo.Name, "source", SeverityOK, fmt.Sprintf("remote URL (will clone to %s on sync)", clonePath)})
@@ -50,14 +52,19 @@ func Doctor(name string, g *config.Grove, cacheDir string) []Issue {
 		} else if !git.IsGitRepo(repo.Source) {
 			issues = append(issues, Issue{repo.Name, "source", SeverityError, fmt.Sprintf("not a git repo: %s — add it without a branch to copy it in as a plain directory", repo.Source)})
 		} else {
+			localSource = repo.Source
 			issues = append(issues, Issue{repo.Name, "source", SeverityOK, repo.Source})
 		}
 
-		if !config.IsRemoteSource(repo.Source) {
-			if !git.BranchExists(repo.Source, repo.Branch) {
-				issues = append(issues, Issue{repo.Name, "branch", SeverityWarn, fmt.Sprintf("branch %q not found — will be created on sync", repo.Branch)})
-			} else {
-				issues = append(issues, Issue{repo.Name, "branch", SeverityOK, repo.Branch})
+		if localSource != "" {
+			if wtPath, ok := git.WorktreeForBranch(localSource, repo.Branch); ok && !samePath(wtPath, dest) {
+				issues = append(issues, Issue{repo.Name, "branch", SeverityError, fmt.Sprintf("branch %q is already checked out at %s", repo.Branch, wtPath)})
+			} else if !config.IsRemoteSource(repo.Source) {
+				if !git.BranchExists(repo.Source, repo.Branch) {
+					issues = append(issues, Issue{repo.Name, "branch", SeverityWarn, fmt.Sprintf("branch %q not found — will be created on sync", repo.Branch)})
+				} else {
+					issues = append(issues, Issue{repo.Name, "branch", SeverityOK, repo.Branch})
+				}
 			}
 		}
 
@@ -82,6 +89,18 @@ func Doctor(name string, g *config.Grove, cacheDir string) []Issue {
 	}
 
 	return issues
+}
+
+// samePath reports whether a and b refer to the same filesystem path, resolving
+// symlinks when both exist so macOS /var vs /private/var paths still match.
+func samePath(a, b string) bool {
+	if ra, err := filepath.EvalSymlinks(a); err == nil {
+		a = ra
+	}
+	if rb, err := filepath.EvalSymlinks(b); err == nil {
+		b = rb
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 // doctorDir validates a single plain directory entry.

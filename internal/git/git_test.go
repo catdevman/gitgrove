@@ -428,6 +428,27 @@ func TestWorktreePruneClearsStaleAdminFiles(t *testing.T) {
 	}
 }
 
+func TestWorktreeForBranch(t *testing.T) {
+	isolate(t)
+	repo := initRepo(t)
+	gitCmd(t, repo, "branch", "feature")
+
+	if got, ok := WorktreeForBranch(repo, "main"); !ok || got != repo {
+		t.Errorf("WorktreeForBranch(main) = (%q, %v), want (%q, true)", got, ok, repo)
+	}
+	if _, ok := WorktreeForBranch(repo, "feature"); ok {
+		t.Error("WorktreeForBranch(feature) = true for an unchecked-out branch")
+	}
+
+	dest := filepath.Join(t.TempDir(), "wt")
+	if err := WorktreeAdd(repo, dest, "feature"); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := WorktreeForBranch(repo, "feature"); !ok || got != dest {
+		t.Errorf("WorktreeForBranch(feature) = (%q, %v), want (%q, true)", got, ok, dest)
+	}
+}
+
 func TestRunReportsStderr(t *testing.T) {
 	isolate(t)
 	err := run(t.TempDir(), "rev-parse", "--verify", "HEAD")

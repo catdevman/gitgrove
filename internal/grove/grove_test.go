@@ -85,17 +85,48 @@ func TestDoctorHealthyGrove(t *testing.T) {
 	isolate(t)
 	tmp := t.TempDir()
 	repo := initRepo(t, filepath.Join(tmp, "backend"))
+	gitCmd(t, repo, "branch", "feat/x")
 	docs := makeDir(t, filepath.Join(tmp, "docs"), "README.md")
 
 	g := &config.Grove{
 		Path:  filepath.Join(tmp, "grove"),
-		Repos: []config.Repo{{Name: "backend", Source: repo, Branch: "main"}},
+		Repos: []config.Repo{{Name: "backend", Source: repo, Branch: "feat/x"}},
 		Dirs:  []config.Dir{{Name: "docs", Source: docs}},
 	}
 	for _, issue := range Doctor("demo", g, filepath.Join(tmp, "cache")) {
 		if issue.Severity != SeverityOK {
 			t.Errorf("unexpected finding: %+v", issue)
 		}
+	}
+}
+
+func TestDoctorDetectsBranchAlreadyCheckedOut(t *testing.T) {
+	isolate(t)
+	tmp := t.TempDir()
+	repo := initRepo(t, filepath.Join(tmp, "backend"))
+	grovePath := filepath.Join(tmp, "grove")
+
+	// main is already checked out in the source repo itself.
+	g := &config.Grove{
+		Path:  grovePath,
+		Repos: []config.Repo{{Name: "backend", Source: repo, Branch: "main"}},
+	}
+	issue, ok := findIssue(Doctor("demo", g, tmp), "backend", "branch")
+	if !ok {
+		t.Fatal("no branch finding")
+	}
+	if issue.Severity != SeverityError || !strings.Contains(issue.Message, "already checked out") {
+		t.Errorf("finding = %+v, want error reporting branch already checked out", issue)
+	}
+
+	// Once synced to the grove's own destination, doctor must not flag itself.
+	g.Repos[0].Branch = "feat/ok"
+	if err := Sync("demo", g, tmp); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	issue, ok = findIssue(Doctor("demo", g, tmp), "backend", "branch")
+	if !ok || issue.Severity != SeverityOK {
+		t.Errorf("finding after sync = (%+v, %v), want OK", issue, ok)
 	}
 }
 

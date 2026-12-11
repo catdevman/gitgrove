@@ -140,6 +140,34 @@ func WorktreePrune(sourcePath string) error {
 	return run(sourcePath, "worktree", "prune")
 }
 
+// WorktreeForBranch reports the worktree path where branch is currently checked
+// out in repoPath (including the main working tree if non-bare), if any.
+func WorktreeForBranch(repoPath, branch string) (string, bool) {
+	cmd := exec.Command("git", "-C", repoPath, "worktree", "list", "--porcelain")
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	if err := cmd.Run(); err != nil {
+		return "", false
+	}
+
+	wantRef := "refs/heads/" + branch
+	var currentPath string
+	for _, line := range strings.Split(stdout.String(), "\n") {
+		line = strings.TrimRight(line, "\r")
+		switch {
+		case line == "":
+			currentPath = ""
+		case strings.HasPrefix(line, "worktree "):
+			currentPath = strings.TrimPrefix(line, "worktree ")
+		case strings.HasPrefix(line, "branch "):
+			if strings.TrimPrefix(line, "branch ") == wantRef && currentPath != "" {
+				return currentPath, true
+			}
+		}
+	}
+	return "", false
+}
+
 // CurrentBranch returns the name of the branch currently checked out in the
 // worktree at the given path.
 func CurrentBranch(worktreePath string) (string, error) {

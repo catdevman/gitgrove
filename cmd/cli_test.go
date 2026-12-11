@@ -345,7 +345,7 @@ func TestDoctorPassesOnAHealthyGrove(t *testing.T) {
 	docs := makeDir(t, filepath.Join(tmp, "docs"))
 
 	runCLI(t, "--config", cfgFile, "create", "demo", "--path", filepath.Join(tmp, "grove"))
-	runCLI(t, "--config", cfgFile, "add", "demo", repo+":main", docs)
+	runCLI(t, "--config", cfgFile, "add", "demo", repo+":feat/x", docs)
 
 	out, err := runCLI(t, "--config", cfgFile, "doctor", "demo")
 	if err != nil {
