@@ -58,6 +58,9 @@ var deleteCmd = &cobra.Command{
 			if err := grove.Remove(name, g, cacheDir, force); err != nil {
 				return err
 			}
+			// Remove the grove directory itself if it is now empty; leave it
+			// intact if anything unmanaged remains inside it.
+			_ = os.Remove(g.Path)
 		}
 		delete(cfg.Groves, name)
 		if err := saveConfig(); err != nil {

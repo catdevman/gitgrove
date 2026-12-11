@@ -110,6 +110,9 @@ func TestDeletePruneClearsTheGrove(t *testing.T) {
 			t.Errorf("%s survived the prune: %v", name, err)
 		}
 	}
+	if _, err := os.Stat(grovePath); !os.IsNotExist(err) {
+		t.Errorf("empty grove directory survived delete --prune: %v", err)
+	}
 	// Every source is left exactly as it was.
 	for _, src := range []string{
 		filepath.Join(repo, "file.txt"),
@@ -119,6 +122,29 @@ func TestDeletePruneClearsTheGrove(t *testing.T) {
 		if _, err := os.Stat(src); err != nil {
 			t.Errorf("source %s was damaged: %v", src, err)
 		}
+	}
+}
+
+func TestDeletePruneKeepsNonEmptyGroveDir(t *testing.T) {
+	cfgFile := testEnv(t)
+	tmp := t.TempDir()
+	grovePath := filepath.Join(tmp, "grove")
+	docs := makeDir(t, filepath.Join(tmp, "docs"), "README.md")
+
+	runCLI(t, "--config", cfgFile, "create", "demo", "--path", grovePath)
+	runCLI(t, "--config", cfgFile, "add", "demo", docs)
+	runCLI(t, "--config", cfgFile, "sync", "demo")
+
+	extra := filepath.Join(grovePath, "notes.txt")
+	if err := os.WriteFile(extra, []byte("keep me\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := runCLI(t, "--config", cfgFile, "delete", "demo", "--prune"); err != nil {
+		t.Fatalf("delete --prune: %v", err)
+	}
+	if _, err := os.Stat(extra); err != nil {
+		t.Errorf("unmanaged file inside grove was removed: %v", err)
 	}
 }
 
