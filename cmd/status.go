@@ -56,7 +56,7 @@ Plain directories are listed in a second table when a grove has any.`,
 				label := statusLabel(rs)
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
 					name, rs.Name, label, rs.ConfigBranch, rs.ActualBranch)
-				if !rs.Present {
+				if !rs.Present || !rs.BranchMatches {
 					needsSync[name]++
 				}
 			}
@@ -109,7 +109,7 @@ func printDirs(statuses []grove.Status, needsSync map[string]int) {
 			}
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
 				s.GroveName, ds.Name, dirStateLabel(ds.State), ds.Mode, source)
-			if ds.State == grove.DirMissing {
+			if ds.State == grove.DirMissing || ds.State == grove.DirDrifted {
 				needsSync[s.GroveName]++
 			}
 		}

@@ -97,7 +97,7 @@ func Ensure(source, dest, mode string) (string, error) {
 		want := filepath.Clean(source)
 		if st.Present {
 			if !st.IsSymlink {
-				return "", fmt.Errorf("%s already exists as a real directory — delete it (gitgrove remove %s --prune) or add it under a different name", dest, filepath.Base(dest))
+				return "", fmt.Errorf("%s already exists as a real directory — delete it (gitgrove remove <grove> %s --prune) or add it under a different name", dest, filepath.Base(dest))
 			}
 			if st.Target == want {
 				return "", nil

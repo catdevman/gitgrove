@@ -303,6 +303,9 @@ func TestStatusReportsDriftAndConflict(t *testing.T) {
 	if got := lineContaining(t, out, " docs "); !strings.Contains(got, "DRIFTED") {
 		t.Errorf("row = %q, want DRIFTED", got)
 	}
+	if !strings.Contains(out, "not synced — run: gitgrove sync demo") {
+		t.Errorf("missing sync hint for drifted dir:\n%s", out)
+	}
 
 	// Replace it with a real directory: that is a conflict, not drift.
 	if err := os.Remove(link); err != nil {
@@ -314,6 +317,9 @@ func TestStatusReportsDriftAndConflict(t *testing.T) {
 	out, _ = runCLI(t, "--config", cfgFile, "status", "demo")
 	if got := lineContaining(t, out, " docs "); !strings.Contains(got, "CONFLICT") {
 		t.Errorf("row = %q, want CONFLICT", got)
+	}
+	if strings.Contains(out, "not synced — run: gitgrove sync demo") {
+		t.Errorf("unexpected sync hint for conflict:\n%s", out)
 	}
 }
 
